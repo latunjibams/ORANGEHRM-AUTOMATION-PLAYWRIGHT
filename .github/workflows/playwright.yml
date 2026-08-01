@@ -1,0 +1,140 @@
+# OrangeHRM Playwright CI
+# Triggers: push/PR to main|master, nightly schedule, and manual dispatch.
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    # Nightly at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  # ─────────────────────────────────────────────────────────────
+  # Lint / Type-check
+  # ─────────────────────────────────────────────────────────────
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript compiler (no emit)
+        run: npm run lint
+
+  # ─────────────────────────────────────────────────────────────
+  # UI Tests (Playwright) — sharded across browsers
+  # ─────────────────────────────────────────────────────────────
+  ui-tests:
+    name: 'UI Tests — ${{ matrix.project }} (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})'
+    needs: lint
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2]
+        shardTotal: [2]
+        project: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Browsers
+        run: npx playwright install --with-deps ${{ matrix.project }}
+
+      # Exclude @known-bug tests from the main run so the pipeline stays green.
+      - name: Run UI tests
+        run: |
+          npx playwright test \
+            --project=${{ matrix.project }} \
+            --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }} \
+            --grep-invert=@known-bug
+
+      - name: Upload Playwright HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.project }}-${{ matrix.shardIndex }}
+          path: playwright-report/
+          retention-days: 7
+
+      - name: Upload test results (screenshots / traces / videos)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.project }}-${{ matrix.shardIndex }}
+          path: test-results/
+          retention-days: 7
+
+  # ─────────────────────────────────────────────────────────────
+  # Known-bug / expected-failure tests (isolated)
+  # ─────────────────────────────────────────────────────────────
+  # Approach:
+  #   • Tests tagged with @known-bug are run in a separate job with
+  #     continue-on-error: true.
+  #   • Inside the tests we use test.fixme() (skip, suite stays green)
+  #     or test.fail() (expects failure, alerts when it starts passing).
+  #   • Because this job is allowed to fail, the overall workflow status
+  #     remains green even if an unannotated known bug regresses.
+  # ─────────────────────────────────────────────────────────────
+  known-bugs:
+    name: Known-Bug Tests
+    needs: lint
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Browsers
+        run: npx playwright install --with-deps ${{ matrix.project }}
+
+      - name: Run known-bug tests
+        run: |
+          if npx playwright test --project=${{ matrix.project }} --grep=@known-bug --list > /dev/null 2>&1; then
+            npx playwright test --project=${{ matrix.project }} --grep=@known-bug
+          else
+            echo "No known-bug tests found — skipping"
+          fi
+        continue-on-error: true
+
+      - name: Upload known-bugs report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: known-bugs-report-${{ matrix.project }}
+          path: playwright-report/
+          retention-days: 3
+
+
