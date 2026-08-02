@@ -2,7 +2,8 @@
 
 ![CI](https://github.com/latunjibams/ORANGEHRM-AUTOMATION-PLAYWRIGHT/actions/workflows/playwright.yml/badge.svg)
 
-Automated end-to-end tests for the [OrangeHRM open-source demo](https://opensource-demo.orangehrmlive.com) using Playwright with TypeScript.
+## Link to the live url
+https://www.loom.com/share/e2335ae3ad3e437495dd13599bbbd979
 
 ## Target
 - URL: https://opensource-demo.orangehrmlive.com
@@ -29,6 +30,12 @@ Automated end-to-end tests for the [OrangeHRM open-source demo](https://opensour
 - **5** I would use separate test accounts for different test scenarios instead of using the same Admin account for every test. This helps avoid conflicts when multiple tests are running.
 - **6** I would also increase browser coverage by adding more browsers and screen sizes since the environment would be stable and dedicated for testing.
 
+### Expected-Failure / Known-Bug Handling
+We keep the main pipeline green without masking real regressions:
+
+1. **`test.fixme()`** inside a test skips it as "fixme." The suite passes and the bug is tracked in the report.
+2. **`test.fail()`** expects the test to fail; if it unexpectedly starts passing, the suite turns red so you remove the annotation.
+3. **`@known-bug` tag + isolated CI job** — known-bug tests are excluded from the main run (`--grep-invert=@known-bug`) and executed in a separate job with `continue-on-error: true`. This prevents flaky/broken scenarios from blocking merges while still surfacing logs and artifacts.
 
 
 ## Cross-Browser
@@ -43,12 +50,6 @@ npm run test
 npx playwright show-report
 ```
 
-> **Note on concurrency:**
-> `playwright.config.ts` is set to run tests sequentially (`fullyParallel: false` and `workers: 1`).
-> When you run `npm run test`, Chromium tests run first, then Firefox tests run — never simultaneously.
-
-## Run Individual Tests
-If you do not want to run the full suite, you can target specific files, tests, or browsers:
 
 ```bash
 # Run a single test file
@@ -58,26 +59,17 @@ npx playwright test tests/login.spec.ts
 npx playwright test -g "Valid login should redirect to Dashboard"
 
 # Run only in Chromium (skip Firefox)
-npx playwright test --project=chromium
+npx playwright test --project=chromium or npm run test:chromium:headed               
 
 # Run a specific file in headed mode (visible browser)
 npx playwright test tests/employee.spec.ts --headed --project=chromium
 ```
-
-## CI
-A GitHub Actions workflow (`.github/workflows/playwright.yml`) orchestrates the pipeline.
 
 ### Triggers
 - **Push & Pull Requests** to `main` / `master`
 - **Nightly scheduled runs** at 02:00 UTC (`cron: '0 2 * * *'`)
 - **Manual dispatch** via `workflow_dispatch`
 
-### Jobs (parallel where possible)
-| Job | Purpose | Parallel? |
-|-----|---------|-----------|
-| `lint` | TypeScript type-check (`tsc --noEmit`) | — |
-| `ui-tests` | Playwright suite across Chromium + Firefox with **test sharding** | Yes — 2 shards × 2 browsers = 4 parallel runners |
-| `known-bugs` | Runs `@known-bug` tagged tests separately with `continue-on-error` | Yes (runs alongside `ui-tests` after lint) |
 
 ### Test Sharding
 The UI test job splits the suite into shards so each browser runs across multiple runners:
@@ -86,12 +78,7 @@ The UI test job splits the suite into shards so each browser runs across multipl
 npx playwright test --project=chromium --shard=1/2
 ```
 
-### Expected-Failure / Known-Bug Handling
-We keep the main pipeline green without masking real regressions:
 
-1. **`test.fixme()`** inside a test skips it as "fixme." The suite passes and the bug is tracked in the report.
-2. **`test.fail()`** expects the test to fail; if it unexpectedly starts passing, the suite turns red so you remove the annotation.
-3. **`@known-bug` tag + isolated CI job** — known-bug tests are excluded from the main run (`--grep-invert=@known-bug`) and executed in a separate job with `continue-on-error: true`. This prevents flaky/broken scenarios from blocking merges while still surfacing logs and artifacts.
 
 ### Artifacts
 Every run uploads:
